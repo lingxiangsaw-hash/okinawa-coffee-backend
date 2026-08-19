@@ -1,0 +1,129 @@
+// Okinawa Coffee — Database schema
+// Run `npx prisma migrate dev --name init` after setting DATABASE_URL to create these tables.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FulfilmentMode {
+  PICKUP
+  DELIVERY
+}
+
+enum OrderStatus {
+  PLACED
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum RewardCostType {
+  STAMP
+  POINTS
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String
+  points       Int      @default(0)
+  stamps       Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  orders       Order[]
+  redemptions  RewardRedemption[]
+}
+
+model Store {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  hours     String
+  latitude  Float?
+  longitude Float?
+
+  orders Order[]
+}
+
+model MenuCategory {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  sortOrder Int        @default(0)
+  items     MenuItem[]
+}
+
+model MenuItem {
+  id            String       @id @default(uuid())
+  category      MenuCategory @relation(fields: [categoryId], references: [id])
+  categoryId    String
+  name          String
+  description   String
+  price         Decimal      @db.Decimal(10, 2)
+  imageEmoji    String       @default("☕")
+  isSignature   Boolean      @default(false)
+  isColdOption  Boolean      @default(false)
+  customizable  Boolean      @default(true)
+  available     Boolean      @default(true)
+
+  orderItems OrderItem[]
+}
+
+model Order {
+  id             String         @id @default(uuid())
+  user           User           @relation(fields: [userId], references: [id])
+  userId         String
+  store          Store?         @relation(fields: [storeId], references: [id])
+  storeId        String?
+  mode           FulfilmentMode
+  deliveryAddress String?
+  subtotal       Decimal        @db.Decimal(10, 2)
+  deliveryFee    Decimal        @db.Decimal(10, 2) @default(0)
+  total          Decimal        @db.Decimal(10, 2)
+  paymentMethod  String         @default("pay_at_counter")
+  paymentStatus  String         @default("pending") // pending | paid | failed — set by payment gateway webhook later
+  status         OrderStatus    @default(PLACED)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  items OrderItem[]
+}
+
+model OrderItem {
+  id            String   @id @default(uuid())
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId       String
+  menuItem      MenuItem @relation(fields: [menuItemId], references: [id])
+  menuItemId    String
+  nameSnapshot  String   // menu item name at time of order, in case menu changes later
+  qty           Int
+  unitPrice     Decimal  @db.Decimal(10, 2)
+  lineTotal     Decimal  @db.Decimal(10, 2)
+  customization Json     // { size, milk, sugar, ice, addons: [], note }
+}
+
+model Reward {
+  id        String         @id @default(uuid())
+  name      String
+  costType  RewardCostType
+  costValue Int
+  active    Boolean        @default(true)
+
+  redemptions RewardRedemption[]
+}
+
+model RewardRedemption {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+  reward     Reward   @relation(fields: [rewardId], references: [id])
+  rewardId   String
+  redeemedAt DateTime @default(now())
+}
